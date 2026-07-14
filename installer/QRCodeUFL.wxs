@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSI installer for the QR Code UFL for Crystal Reports.
+
+  What it does, and why:
+
+  * Installs CRUFL_QRCodeUFL.dll and its QRCoder.dll dependency into the GAC.
+    SAP KBA 1266912 makes GAC deployment the documented (and, in practice, the
+    only working) way for Crystal's u2lcom.dll bridge to load a .NET UFL.
+
+  * Writes the COM registration by hand rather than shelling out to RegAsm, so
+    that install and uninstall are transactional and leave no orphans. The keys
+    below are exactly what RegAsm produces for this assembly, minus CodeBase
+    (unnecessary and undesirable for a GAC assembly).
+
+  * Writes that registration into BOTH registry views. Visual Studio 2022's
+    devenv.exe is 64-bit and its embedded designer reads the 64-bit view;
+    standalone crw32.exe-style hosts read the 32-bit view. The AnyCPU assembly
+    in GAC_MSIL serves both.
+
+  * Purges stale keys on install (RemoveRegistryKey removeOnInstall). Windows
+    Installer sequences RemoveRegistryValues before WriteRegistryValues, so a
+    prior RegAsm /codebase registration pointing into someone's bin\Debug is
+    cleaned out before the correct keys are written.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <?define ClsId       = "{F4A9C1D2-3E5B-4A6C-9D8E-1B2C3D4E5F60}" ?>
+  <?define IfaceId     = "{F4A9C1D2-3E5B-4A6C-9D8E-1B2C3D4E5F61}" ?>
+  <?define TypeLibId   = "{A7C9E1F0-4B2D-4C6A-8E3F-9D0B1C2E3F45}" ?>
+  <?define ProgId      = "CRUFL_QRCodeUFL.QRFunctions" ?>
+  <?define ClassName   = "QRCodeUFL.QRFunctions" ?>
+  <?define AsmName     = "CRUFL_QRCodeUFL, Version=1.0.0.0, Culture=neutral, PublicKeyToken=fa34e36c1a24d5d0" ?>
+
+  <!-- ProgID used by earlier pre-release builds; purged on install. -->
+  <?define LegacyProgId = "CRUFL_QRCodeUFL.CULQRCode" ?>
+
+  <Package
+      Name="QR Code UFL for Crystal Reports"
+      Manufacturer="Alex Chabanenko"
+      Version="$(var.BuildVersion)"
+      UpgradeCode="7E1B3A94-2C5D-4F6E-9A81-3D0C5B7E2A48"
+      Scope="perMachine"
+      Compressed="yes">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of the QR Code UFL is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="QRCodeUFL.ico" SourceFile="$(var.ResourceDir)\QRCodeUFL.ico" />
+    <Property Id="ARPPRODUCTICON" Value="QRCodeUFL.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/trcsolution/QRCodeUFL" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/trcsolution/QRCodeUFL#usage" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="QR Code UFL for Crystal Reports" />
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="QR Code UFL" Level="1">
+      <ComponentGroupRef Id="ProductComponents" />
+    </Feature>
+
+    <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
+
+      <!-- The UFL assembly: installed to Program Files AND published to the GAC. -->
+      <Component Id="C_UflAssembly" Guid="B4D2E7A1-8F3C-4E6B-95A0-1C7D2E8F3A61">
+        <File Id="F_UflDll"
+              Source="$(var.BinDir)\CRUFL_QRCodeUFL.dll"
+              Assembly=".net"
+              KeyPath="yes" />
+      </Component>
+
+      <!-- QRCoder is strong-named upstream, so it can be GAC'd alongside. -->
+      <Component Id="C_QRCoder" Guid="C5E3F8B2-9A4D-4F7C-A6B1-2D8E3F9A4B72">
+        <File Id="F_QRCoderDll"
+              Source="$(var.BinDir)\QRCoder.dll"
+              Assembly=".net"
+              KeyPath="yes" />
+      </Component>
+
+      <!-- Type library + docs, kept on disk only. -->
+      <Component Id="C_TypeLibFile" Guid="D6F4A9C3-AB5E-4A8D-B7C2-3E9F4A0B5C83">
+        <File Id="F_Tlb" Source="$(var.BinDir)\CRUFL_QRCodeUFL.tlb" KeyPath="yes" />
+      </Component>
+
+      <Component Id="C_Docs" Guid="E7A5BAD4-BC6F-4B9E-C8D3-4F0A5B1C6D94">
+        <File Id="F_Readme" Source="$(var.ResourceDir)\README.md" KeyPath="yes" />
+      </Component>
+
+      <!--
+        COM registration, 64-bit view. Read by the VS 2022 embedded designer.
+      -->
+      <Component Id="C_ComReg64" Guid="F8B6CBE5-CD70-4CAF-D9E4-5A1B6C2D7EA5" Bitness="always64">
+        <RemoveRegistryKey Root="HKCR" Key="CLSID\$(var.ClsId)"      Action="removeOnInstall" />
+        <RemoveRegistryKey Root="HKCR" Key="Interface\$(var.IfaceId)" Action="removeOnInstall" />
+        <RemoveRegistryKey Root="HKCR" Key="TypeLib\$(var.TypeLibId)" Action="removeOnInstall" />
+        <RemoveRegistryKey Root="HKCR" Key="$(var.LegacyProgId)"      Action="removeOnInstall" />
+
+        <RegistryKey Root="HKCR" Key="CLSID\$(var.ClsId)" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="$(var.ClassName)" />
+          <RegistryKey Key="InprocServer32">
+            <RegistryValue Type="string" Value="mscoree.dll" />
+            <RegistryValue Type="string" Name="ThreadingModel" Value="Both" />
+            <RegistryValue Type="string" Name="Class"          Value="$(var.ClassName)" />
+            <RegistryValue Type="string" Name="Assembly"       Value="$(var.AsmName)" />
+            <RegistryValue Type="string" Name="RuntimeVersion" Value="v4.0.30319" />
+            <RegistryKey Key="1.0.0.0">
+              <RegistryValue Type="string" Name="Class"          Value="$(var.ClassName)" />
+              <RegistryValue Type="string" Name="Assembly"       Value="$(var.AsmName)" />
+              <RegistryValue Type="string" Name="RuntimeVersion" Value="v4.0.30319" />
+            </RegistryKey>
+          </RegistryKey>
+          <RegistryKey Key="ProgId">
+            <RegistryValue Type="string" Value="$(var.ProgId)" />
+          </RegistryKey>
+          <!-- Marks the class as a managed COM component, as RegAsm does. -->
+          <RegistryKey Key="Implemented Categories\{62C8FE65-4EBB-45e7-B440-6E39B2CDBF29}" />
+        </RegistryKey>
+
+        <RegistryKey Root="HKCR" Key="$(var.ProgId)" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="$(var.ClassName)" />
+          <RegistryKey Key="CLSID">
+            <RegistryValue Type="string" Value="$(var.ClsId)" />
+          </RegistryKey>
+        </RegistryKey>
+
+        <RegistryKey Root="HKCR" Key="Interface\$(var.IfaceId)" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="IQRFunctions" />
+          <RegistryKey Key="ProxyStubClsid32">
+            <RegistryValue Type="string" Value="{00020424-0000-0000-C000-000000000046}" />
+          </RegistryKey>
+          <RegistryKey Key="TypeLib">
+            <RegistryValue Type="string" Value="$(var.TypeLibId)" />
+            <RegistryValue Type="string" Name="Version" Value="1.0" />
+          </RegistryKey>
+        </RegistryKey>
+
+        <RegistryKey Root="HKCR" Key="TypeLib\$(var.TypeLibId)\1.0" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="QR Code UFL for Crystal Reports" />
+          <RegistryValue Key="0\win64" Type="string" Value="[INSTALLFOLDER]CRUFL_QRCodeUFL.tlb" />
+          <RegistryValue Key="FLAGS"   Type="string" Value="0" />
+          <RegistryValue Key="HELPDIR" Type="string" Value="[INSTALLFOLDER]" />
+        </RegistryKey>
+      </Component>
+
+      <!--
+        The same registration in the 32-bit view (HKCR\WOW6432Node), for
+        32-bit Crystal hosts such as the standalone crw32.exe designer.
+      -->
+      <Component Id="C_ComReg32" Guid="A9C7DCF6-DE81-4DB0-EAF5-6B2C7D3E8FB6" Bitness="always32">
+        <RemoveRegistryKey Root="HKCR" Key="CLSID\$(var.ClsId)"       Action="removeOnInstall" />
+        <RemoveRegistryKey Root="HKCR" Key="Interface\$(var.IfaceId)" Action="removeOnInstall" />
+        <RemoveRegistryKey Root="HKCR" Key="TypeLib\$(var.TypeLibId)" Action="removeOnInstall" />
+        <RemoveRegistryKey Root="HKCR" Key="$(var.LegacyProgId)"      Action="removeOnInstall" />
+
+        <RegistryKey Root="HKCR" Key="CLSID\$(var.ClsId)" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="$(var.ClassName)" />
+          <RegistryKey Key="InprocServer32">
+            <RegistryValue Type="string" Value="mscoree.dll" />
+            <RegistryValue Type="string" Name="ThreadingModel" Value="Both" />
+            <RegistryValue Type="string" Name="Class"          Value="$(var.ClassName)" />
+            <RegistryValue Type="string" Name="Assembly"       Value="$(var.AsmName)" />
+            <RegistryValue Type="string" Name="RuntimeVersion" Value="v4.0.30319" />
+            <RegistryKey Key="1.0.0.0">
+              <RegistryValue Type="string" Name="Class"          Value="$(var.ClassName)" />
+              <RegistryValue Type="string" Name="Assembly"       Value="$(var.AsmName)" />
+              <RegistryValue Type="string" Name="RuntimeVersion" Value="v4.0.30319" />
+            </RegistryKey>
+          </RegistryKey>
+          <RegistryKey Key="ProgId">
+            <RegistryValue Type="string" Value="$(var.ProgId)" />
+          </RegistryKey>
+          <RegistryKey Key="Implemented Categories\{62C8FE65-4EBB-45e7-B440-6E39B2CDBF29}" />
+        </RegistryKey>
+
+        <RegistryKey Root="HKCR" Key="$(var.ProgId)" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="$(var.ClassName)" />
+          <RegistryKey Key="CLSID">
+            <RegistryValue Type="string" Value="$(var.ClsId)" />
+          </RegistryKey>
+        </RegistryKey>
+
+        <RegistryKey Root="HKCR" Key="Interface\$(var.IfaceId)" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="IQRFunctions" />
+          <RegistryKey Key="ProxyStubClsid32">
+            <RegistryValue Type="string" Value="{00020424-0000-0000-C000-000000000046}" />
+          </RegistryKey>
+          <RegistryKey Key="TypeLib">
+            <RegistryValue Type="string" Value="$(var.TypeLibId)" />
+            <RegistryValue Type="string" Name="Version" Value="1.0" />
+          </RegistryKey>
+        </RegistryKey>
+
+        <RegistryKey Root="HKCR" Key="TypeLib\$(var.TypeLibId)\1.0" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="QR Code UFL for Crystal Reports" />
+          <RegistryValue Key="0\win32" Type="string" Value="[INSTALLFOLDER]CRUFL_QRCodeUFL.tlb" />
+          <RegistryValue Key="FLAGS"   Type="string" Value="0" />
+          <RegistryValue Key="HELPDIR" Type="string" Value="[INSTALLFOLDER]" />
+        </RegistryKey>
+      </Component>
+
+    </ComponentGroup>
+  </Package>
+</Wix>
